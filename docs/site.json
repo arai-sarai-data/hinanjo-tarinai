@@ -1,11 +1,11 @@
 {
  "repo": "arai-sarai-data/hinanjo-tarinai",
- "title": "避難所に入りきれない人数",
- "title_en": "Not Enough Shelter",
- "short": "避難所に入りきれない人数",
- "short_en": "Not Enough Shelter",
- "tagline": "大きな災害の夜、町の避難施設に住民の何割が入れるのか。収容人数と人口を市区町村ごとに比べました。",
- "tagline_en": "On the night of a big disaster, what share of residents could fit in local shelters? Capacity vs. population for every municipality.",
+ "title": "避難所が足りない町",
+ "title_en": "Towns Short of Shelters",
+ "short": "避難所が足りない町",
+ "short_en": "Short of Shelters",
+ "tagline": "大きな災害のとき、町の避難所1か所に何人が集まる計算になるのか。市町村が国に登録した最新の避難所データと人口で、全国の市区町村を比べました。",
+ "tagline_en": "In a big disaster, how many residents would each shelter in your town have to take? Every municipality compared, using the latest shelters registered with the government.",
  "color": "#1971c2",
  "hashtags": [
   "防災",
@@ -20,11 +20,13 @@
   "placeholder_en": "Search"
  },
  "about": {
-  "what": "国土数値情報の避難施設の収容人数を市区町村ごとに合計し、人口と比べます。",
-  "method": "収容人数の合計÷住民基本台帳人口。",
+  "what": "国土地理院の「指定緊急避難場所・指定避難所データ」（市町村が登録した最新の指定状況）と住民基本台帳の人口から、避難所1か所あたりの住民数と、災害の種類ごとの避難場所の数を市区町村ごとに比べます。",
+  "method": "人口÷指定避難所の数。災害の種類別は、人口÷その災害に対応した指定緊急避難場所の数。",
   "notes": [
-   "避難施設データは2012年度時点です。",
-   "全員が同時に避難所に入る想定ではありません。"
+   "本データは市町村が登録したもので、最新でない場合や未掲載の場合があります。最新の指定状況は必ず各市町村に確認してください。",
+   "「指定避難所」は家に戻れない人がしばらく過ごす場所、「指定緊急避難場所」は災害から命を守るためにまず逃げる場所で、災害の種類ごとに指定されています。",
+   "このデータには収容人数が含まれないため、施設の数で比べています。施設の広さは施設ごとに大きく違います。",
+   "全員が同時に避難所に入る想定ではありません。在宅避難や親戚宅などへの避難もあります。"
   ]
  },
  "contact": "arai-sarai-data@proton.me"
