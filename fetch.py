@@ -47,14 +47,38 @@ def population():
     for r in wb.worksheets[0].iter_rows(values_only=True):
         if not r or len(r) < 5 or not re.fullmatch(r"\d{6}", str(r[0] or "").strip()):
             continue
-        if str(r[3] or "").strip() != "計" or str(r[2] or "").strip() in ("", "-"):
+        if str(r[3] or "").strip() != "計" or str(r[2] or "").strip() in ("", "-") or str(r[2]).strip().endswith("郡"):
             continue
         p = oc.num(r[4])
         if p:
-            pop[(str(r[1]).strip() + str(r[2]).strip()).replace("　", "").replace(" ", "")] = (str(r[0])[:5], p)
+            pop[norm(str(r[1]).strip() + str(r[2]).strip())] = (str(r[0])[:5], p)
     oc.check(len(pop) > 1700, "人口表の市区町村が少なすぎます(%d)" % len(pop))
     m = re.search(r"令和(\d+)年?住民基本台帳", text)
     return u, pop, ("%d年1月1日" % (2018 + int(m.group(1)))) if m else ""
+
+
+KSJ = "https://nlftp.mlit.go.jp/ksj/gml/"
+P20_PAGE = KSJ + "datalist/KsjTmplt-P20.html"
+
+
+def ksj_counts():
+    """国土数値情報「避難施設」（2012年度）の市区町村ごとの施設数。最新データの登録漏れを見分ける目安に使う。"""
+    try:
+        import shapefile
+    except ImportError:
+        oc.log("pyshp がないため登録漏れの確認を省略"); return {}
+    html = oc.decode(oc.get(P20_PAGE))
+    urls = sorted(set(u if u.startswith("http") else "https://nlftp.mlit.go.jp" + (u if u.startswith("/") else "/ksj/gml/" + u.lstrip("./"))
+                      for u in re.findall(r"""['"]([^'"]*P20-12_\d\d_GML\.zip)['"]""", html)))
+    urls = [u for u in urls if "/data/" in u]
+    cnt = defaultdict(int)
+    for u in urls:
+        files = oc.unzip(oc.get(u, cache="p20_" + u.rsplit("/", 1)[-1]))
+        shp = [k for k in files if k.lower().endswith(".shp")][0][:-4]
+        f = lambda e: io.BytesIO(next(v for k, v in files.items() if k.lower() == (shp + e).lower()))
+        for rec in shapefile.Reader(shp=f(".shp"), dbf=f(".dbf"), shx=f(".shx"), encoding="cp932").iterRecords():
+            cnt[re.sub(r"\D", "", str(rec[0]))[:5]] += 1
+    return cnt
 
 
 def run():
@@ -85,29 +109,37 @@ def run():
             x["h_" + str(HAZ.index(h))] = nh[m][h]
         out.append(x)
     oc.log("突き合わせ", len(out), "名前が合わない", len(miss), miss[:10])
+    old = ksj_counts()
+    for x in out:
+        code = pop[x["city"]][0]
+        # 政令市は区ごとの施設数を足す
+        o = old.get(code) or sum(v for k, v in old.items() if k[:4] == code[:4] and k != code and code.endswith("00"))
+        x["incomplete"] = bool(o and (x["n"] + x["np"]) < 0.3 * o)
+    bad = [x["city"] for x in out if x["incomplete"]]
+    oc.log("登録が少ない可能性", len(bad), bad[:10])
     oc.check(len(out) > 1500, "人口と突き合わせられた市区町村が少なすぎます(%d)" % len(out))
     note = ("国土地理院「指定緊急避難場所・指定避難所データ」は市町村が登録したもので、最新でない場合や未掲載の場合があります。"
             "最新の指定状況は必ず各市町村に確認してください。"
             "「指定避難所」は家に戻れない人がしばらく過ごす場所、「指定緊急避難場所」は災害から命を守るために逃げる場所で、災害の種類ごとに指定されます。"
             "このデータには収容人数が含まれないため、施設の数で比べています。施設の広さ・収容人数は施設ごとに大きく違います。"
+            "登録が極端に少ない市区町村（2012年度の国土数値情報の施設数の3割未満）は、登録漏れの可能性があるためランキングから除いています。"
             "人口は住民基本台帳（%s）。" % when)
     cols = [{"key": "city", "label": "市区町村"}, {"key": "per", "label": "避難所1か所あたりの住民", "type": "num", "unit": "人", "bar": True},
             {"key": "n", "label": "指定避難所", "type": "num"}, {"key": "np", "label": "指定緊急避難場所", "type": "num"},
             {"key": "pop", "label": "人口", "type": "num"}]
-    per = sorted([x for x in out if x["per"]], key=lambda x: -x["per"])
+    per = sorted([x for x in out if x["per"] and not x["incomplete"]], key=lambda x: -x["per"])
     R = [{"id": "per", "tab": "避難所1か所あたり", "title": "避難所1か所あたりの住民が多い市区町村",
-          "desc": "人口÷登録されている指定避難所の数。多いほど、1か所に多くの人が集まる計算。", "rows": per, "columns": cols,
+          "desc": "人口÷登録されている指定避難所の数。多いほど、1か所に多くの人が集まる計算。避難所の指定のしかた（大きな施設を少数か、小さな施設を多数か）は市区町村ごとに違います。", "rows": per, "columns": cols,
           "method": note, "trend": oc.trend(per, "pref", 50, "市区町村", "市区町村"), "share_label": "city", "share_value": "per"}]
-    for h in ("洪水", "津波", "崖崩れ、土石流及び地滑り", "地震"):
+    for h in ("洪水", "地震"):
         k = "h_" + str(HAZ.index(h)); s = HAZ_SHORT.get(h, h)
         for x in out:
             x["per_" + k] = round(x["pop"] / x[k]) if x[k] else None
-        rr = sorted([x for x in out if x["per_" + k]], key=lambda x: -x["per_" + k])
+        rr = sorted([x for x in out if x["per_" + k] and x[k] >= 3 and not x["incomplete"]], key=lambda x: -x["per_" + k])
         if not rr:
             continue
-        zero = sum(1 for x in out if x[k] == 0)
         R.append({"id": k, "tab": s, "title": "%sのときの避難場所1か所あたりの住民が多い市区町村" % s,
-                  "desc": "人口÷%sに対応した指定緊急避難場所の数。%sに対応した避難場所が登録されていない市区町村は%d（地形上いらない町も含みます）。" % (s, s, zero),
+                  "desc": "人口÷%sに対応した指定緊急避難場所の数（3か所以上ある市区町村）。" % s,
                   "rows": rr, "method": note, "share_label": "city", "share_value": "per_" + k,
                   "columns": [{"key": "city", "label": "市区町村"}, {"key": "per_" + k, "label": "%s対応の避難場所1か所あたりの住民" % s, "type": "num", "unit": "人", "bar": True},
                               {"key": k, "label": "%s対応の避難場所" % s, "type": "num"}, {"key": "pop", "label": "人口", "type": "num"}]})
@@ -115,7 +147,8 @@ def run():
     meta = {"data_period": "避難所：国土地理院（%s取得） / 人口：住民基本台帳（%s）" % (oc.today(), when),
             "stats": [{"label": "登録されている指定避難所", "value": len(sh), "unit": "か所"},
                       {"label": "全国の避難所1か所あたりの住民", "value": round(tp / tn), "unit": "人"},
-                      {"label": "1か所あたり3,000人を超える市区町村", "value": sum(1 for x in per if x["per"] > 3000), "unit": "市区町村"}],
+                      {"label": "1か所あたり3,000人を超える市区町村", "value": sum(1 for x in per if x["per"] > 3000), "unit": "市区町村"},
+                      {"label": "登録漏れの可能性があり除いた市区町村", "value": len(bad), "unit": "市区町村"}],
             "sources": [{"name": "指定緊急避難場所・指定避難所データ", "org": "国土地理院", "url": "https://www.gsi.go.jp/bousaichiri/hinanbasho.html",
                          "license": "国土地理院コンテンツ利用規約。市町村が登録したデータのため最新でない・未掲載の場合があり、最新は各市町村に確認してください。",
                          "retrieved": oc.today()},
